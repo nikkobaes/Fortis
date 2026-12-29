@@ -128,11 +128,24 @@ async def chat_stream_endpoint(req: ChatRequest):
 
     try:
         first_token = await anext(stream, None)
-    except OSError as e:
+    except (OSError, RuntimeError) as e:
         await stream.aclose()
         logger.exception("AI engine initialisation failed")
 
         error_text = str(e).lower()
+
+        if "failed to load shared library" in error_text:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "MODEL_DEPENDENCY_ERROR",
+                    "message": (
+                        "The AI engine could not load a required "
+                        "library. Check that the inference backend "
+                        "and its dependencies are installed correctly."
+                    ),
+                },
+            ) from e
 
         if "0xc000001d" in error_text or "-1073741795" in error_text:
             raise HTTPException(

@@ -269,3 +269,33 @@ def test_stream_model_initialisation_failure(client, monkeypatch):
 
     assert resp.status_code == 503
     assert "MODEL_COMPATIBILITY_ERROR" in resp.text
+
+def test_stream_model_dll_loading_failure(client, monkeypatch):
+    """DLL loading failures should return a controlled error."""
+
+    async def failing_chat_stream(messages, temperature=0.2):
+        raise RuntimeError(
+            "Failed to load shared library 'llama.dll': "
+            "Could not find module or one of its dependencies."
+        )
+        yield ""  # Preserve async generator behaviour.
+
+    monkeypatch.setattr(
+        "core.routers.chat.chat_stream",
+        failing_chat_stream,
+    )
+
+    eng = _make_engagement(
+        client, "Test Client", "DLL Loading Failure"
+    )
+
+    resp = client.post(
+        "/chat/stream",
+        json={
+            "engagement_id": eng["id"],
+            "message": "Explain cybersecurity risks.",
+        },
+    )
+
+    assert resp.status_code == 503
+    assert "MODEL_DEPENDENCY_ERROR" in resp.text
