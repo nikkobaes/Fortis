@@ -1,3 +1,4 @@
+import logging
 from typing import List, Dict, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -13,7 +14,9 @@ from ..structured import FORMAT_INSTRUCTIONS, REPAIR_INSTRUCTIONS, detect_struct
 from .report import generate_report_result
 from engine import chat, chat_stream
 
+
 router = APIRouter(prefix="/chat", tags=["chat"])
+logger = logging.getLogger(__name__)
 
 
 class ChatRequest(BaseModel):
@@ -121,12 +124,57 @@ async def chat_stream_endpoint(req: ChatRequest):
         return StreamingResponse(generator(), media_type="text/plain")
     messages = rag.build_chat_messages(req.engagement_id, req.message, req.history, role=role, retrieval_query=retrieval_query)
 
+    stream = chat_stream(messages)
+
+    try:
+        first_token = await anext(stream, None)
+    except OSError as e:
+        await stream.aclose()
+        logger.exception("AI engine initialisation failed")
+
+        error_text = str(e).lower()
+
+        if "0xc000001d" in error_text or "-1073741795" in error_text:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "MODEL_COMPATIBILITY_ERROR",
+                    "message": (
+                        "The AI engine encountered a hardware or "
+                        "backend compatibility error. Check that "
+                        "the inference backend is compatible "
+                        "with your system."
+                    ),
+                },
+            ) from e
+
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "MODEL_ENGINE_ERROR",
+                "message": "The AI engine could not start.",
+            },
+        ) from e
+
     async def generator():
         acc = []
-        async for token in chat_stream(messages):
-            acc.append(token)
-            yield token
-        await _persist_turn(req.engagement_id, req.message, "".join(acc))
+
+        try:
+            if first_token is not None:
+                acc.append(first_token)
+                yield first_token
+
+                async for token in stream:
+                    acc.append(token)
+                    yield token
+
+            await _persist_turn(
+                req.engagement_id,
+                req.message,
+                "".join(acc),
+            )
+        finally:
+            await stream.aclose()
 
     return StreamingResponse(generator(), media_type="text/plain")
 

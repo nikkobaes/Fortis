@@ -238,3 +238,34 @@ def test_llm_context_window_unchanged_by_persistence(client):
         _chat(client, eng["id"], f"turn {i}")
     turns = client.get(f"/chat/history/{eng['id']}").json()["turns"]
     assert len(turns) == 10  # 5 turns x (user+assistant) persisted
+
+# ---- Model failure handling (BUG-001) ----
+
+def test_stream_model_initialisation_failure(client, monkeypatch):
+    """Model initialisation failures should return a controlled error."""
+
+    async def failing_chat_stream(messages, temperature=0.2):
+        raise OSError(
+            "[WinError -1073741795] Windows Error 0xc000001d"
+        )
+        yield ""  # Preserve async generator behaviour.
+
+    monkeypatch.setattr(
+        "core.routers.chat.chat_stream",
+        failing_chat_stream,
+    )
+
+    eng = _make_engagement(
+        client, "Test Client", "Model Failure"
+    )
+
+    resp = client.post(
+        "/chat/stream",
+        json={
+            "engagement_id": eng["id"],
+            "message": "Explain cybersecurity risks.",
+        },
+    )
+
+    assert resp.status_code == 503
+    assert "MODEL_COMPATIBILITY_ERROR" in resp.text
