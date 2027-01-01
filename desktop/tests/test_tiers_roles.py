@@ -77,10 +77,19 @@ def test_suggest_tier_wrapper_equals_chat_role():
 # ---- current_tier / tier_status / list_local_models tests -------------------
 
 @pytest.fixture
-def temp_models_dir(monkeypatch):
+def temp_models_dir(monkeypatch, tmp_path):
     from core.config import settings
-    tmpdir = tempfile.mkdtemp(prefix="fortis-test-models-")
+    import engine.model_manager as model_manager
+
+    tmpdir = str(tmp_path)
+
     monkeypatch.setattr(settings, "models_dir", tmpdir)
+    monkeypatch.setattr(
+        model_manager,
+        "_STATE_FILE",
+        os.path.join(tmpdir, "active_model.json"),
+    )
+
     yield tmpdir
 
 
@@ -385,7 +394,7 @@ def test_orchestrator_chat_turn_role_passes_to_chat(monkeypatch):
 
 # ---- /api/model/select n_ctx test -------------------------------------------
 
-def test_model_select_sets_n_ctx_from_tier(monkeypatch):
+def test_model_select_sets_n_ctx_from_tier(monkeypatch, tmp_path):
     from server.app import app
     from fastapi.testclient import TestClient
     from core.config import settings
@@ -394,6 +403,12 @@ def test_model_select_sets_n_ctx_from_tier(monkeypatch):
     import os
     
     original_n_ctx = settings.n_ctx
+
+    monkeypatch.setattr(
+        model_manager,
+        "_STATE_FILE",
+        str(tmp_path / "active_model.json"),
+    )
     
     tmpdir = tempfile.mkdtemp(prefix="fortis-test-select-")
     fake_model = os.path.join(tmpdir, "Llama-3.1-8B-Q3_K_M-GGUF.gguf")
