@@ -625,7 +625,7 @@ async function send() {
     });
     if (!resp.ok) {
       const rawError = await resp.text();
-      let errorMessage = `Request failed (HTTP ${resp.status}).`;
+      let errorMessage = 'Request failed (HTTP ' + resp.status + ').';
 
       try {
           const errorData = JSON.parse(rawError);
@@ -635,7 +635,7 @@ async function send() {
               errorMessage = detail.message;
 
               if (typeof detail.code === 'string') {
-                  errorMessage += `\n\nError code: ${detail.code}`;
+                  errorMessage += '\n\nError code: ' + detail.code;
               }
           } else if (typeof detail === 'string') {
               errorMessage = detail;
