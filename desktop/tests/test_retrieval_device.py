@@ -82,6 +82,13 @@ def _enable_real_backend(monkeypatch):
 def _cuda(monkeypatch, value):
     monkeypatch.setattr("engine.hardware.can_use_cuda", lambda: value)
 
+    fake_torch = types.ModuleType("torch")
+    fake_torch.cuda = types.SimpleNamespace(
+        is_available=lambda: value
+    )
+
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+
 
 def _ctor_recording(recorder, make):
     def ctor(model_name, device):
@@ -241,3 +248,34 @@ def test_rerank_no_gpu_stays_cpu(fake_st, monkeypatch):
     rerank.rerank("q", hits, 2)
 
     assert devices == ["cpu"]
+
+
+@pytest.mark.parametrize("module", [embeddings, rerank])
+def test_retrieval_cpu_when_torch_cuda_unavailable(monkeypatch, module):
+    """CUDA-capable hardware must not override PyTorch compatibility."""
+    _cuda(monkeypatch, True)
+
+    monkeypatch.setattr(
+        sys.modules["torch"].cuda,
+        "is_available",
+        lambda: False,
+    )
+
+    assert module._resolve_device() == "cpu"
+
+
+@pytest.mark.parametrize("module", [embeddings, rerank])
+def test_retrieval_cpu_when_torch_cuda_probe_fails(monkeypatch, module):
+    """A failed PyTorch CUDA check must safely select CPU."""
+    _cuda(monkeypatch, True)
+
+    def failing_probe():
+        raise RuntimeError("CUDA compatibility check failed")
+
+    monkeypatch.setattr(
+        sys.modules["torch"].cuda,
+        "is_available",
+        failing_probe,
+    )
+
+    assert module._resolve_device() == "cpu"

@@ -27,18 +27,20 @@ _cuda_broken: bool = False
 
 
 def _resolve_device() -> str:
-    """Pick the encode device once per process. 'cuda' when an NVIDIA GPU is
-    present, else 'cpu'. Downgrades permanently to 'cpu' after a CUDA failure
-    at model load or first encode (e.g. driver mismatch or CUDA wheel missing
-    for torch)."""
+    """Select the embedding device once per process.
+
+    Use CUDA when permitted by Fortis hardware detection and
+    available in PyTorch. Otherwise, use CPU. Permanently
+    downgrade to CPU after a CUDA model load or encoding failure.
+    """
     global _resolved_device, _cuda_broken
     if _resolved_device:
         return _resolved_device
     device = "cpu"
     try:
-        from engine.hardware import can_use_cuda
+        from .retrieval_device import can_use_torch_cuda
 
-        if can_use_cuda() and not _cuda_broken:
+        if not _cuda_broken and can_use_torch_cuda():
             device = "cuda"
     except Exception:
         device = "cpu"
